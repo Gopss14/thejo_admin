@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Expert Page</title>
+    <link rel="stylesheet" href="expert.css">
+    <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/boxicons@2.1.4/css/boxicons.min.css"
+  />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+  <!-- Firebase SDK (Software Development Kit) -->
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
+</head>
+<body>
+  <div class="container">
+    <div class="main-content">
+      <div class="graph-area">
+        <p id="autoTestText">
+          Auto Test <span id="wavelength">1550</span>nm <span id="distance">500</span>m
+          <span id="pulse">30</span>ns <span id="time">15</span>s
+        </p>
+        <div class="graph-container">
+          <canvas id="otdrGraph"></canvas>
+        </div>
+      </div>
+      <div class="side-menu">
+        <button class="menu-btn">Settings</button>
+        <button class="menu-btn" id="toggleCursorBtn">Cursor </button>
+        <button class="menu-btn" id="zoomBtn">Zoom</button>
+        <button class="menu-btn">Files</button>
+        <button class="menu-btn">Save</button>
+        <button class="menu-btn">Exit</button>
+      </div>
+    </div>
+    <div class="event-table">
+          <table>
+            <thead>
+              <tr>
+                <th>No.</th>
+                <th>Type</th>
+                <th>Distance km</th>
+                <th>Section km</th>
+                <th>Loss dB</th>
+                <th>Total-L dB</th>
+                <th>Avg.L dB/km</th>
+                <th>Return dB</th>
+              </tr>
+            </thead>
+            <tbody id="eventTableBody">
+              <!-- This will be populated by JavaScript after a test -->
+            </tbody>
+          </table>
+        </div>
+
+    <div class="controls">
+      <div class="buttons">
+        <i class='bx bxs-left-arrow arrow-btn' data-target="wavelength" data-direction="-1"></i>
+        <button><span id="wavelength-val">1550</span>nm</button>
+        <i class='bx bxs-right-arrow arrow-btn' data-target="wavelength" data-direction="1"></i>
+
+        <i class='bx bxs-left-arrow arrow-btn' data-target="distance" data-direction="-1"></i>
+        <button><span id="distance-val">500</span>m</button>
+        <i class='bx bxs-right-arrow arrow-btn' data-target="distance" data-direction="1"></i>
+
+        <i class='bx bxs-left-arrow arrow-btn' data-target="pulse" data-direction="-1"></i>
+        <button><span id="pulse-val">30</span>ns</button>
+        <i class='bx bxs-right-arrow arrow-btn' data-target="pulse" data-direction="1"></i>
+
+        <i class='bx bxs-left-arrow arrow-btn' data-target="time" data-direction="-1"></i>
+        <button><span id="time-val">15</span>s</button>
+        <i class='bx bxs-right-arrow arrow-btn' data-target="time" data-direction="1"></i>
+      </div>
+
+      <div class="test-buttons">
+        <button class="real-test">Real Test</button>
+        <button class="avg-test">Avg. Test</button>
+        <button class="auto-test">Auto Test</button>
+      </div>
+      
+      <div id="progress-container" class="hidden">
+        <img id="danger-icon" src="danger.png" alt="Danger" class="danger-icon">
+        <p id="progress-text"></p>
+        <div class="progress-bar">
+          <div id="progress-fill"></div>
+        </div>
+      </div>
+    </div>
+    <div class="bottom-nav">
+      <button><i class='bx bx-line-chart'></i>Curve</button>
+      <button><i class='bx bx-list-ul'></i>List</button>
+      <button><i class='bx bx-calendar-event'></i>EventMap</button>
+      <button><i class='bx bx-save'></i>FastSave</button>
+      <button><i class='bx bx-cog'></i>Settings</button>
+    </div>
+  </div>
+    
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyASZ8V55bKKZHt-EliSVeOQhlUVJ54DZw4",
+      authDomain: "thejo-hw-data.firebaseapp.com",
+      projectId: "thejo-hw-data",
+      storageBucket: "thejo-hw-data.firebasestorage.app",
+      messagingSenderId: "349334440425",
+      appId: "1:349334440425:web:b900ff1cba01906ea0e378",
+      measurementId: "G-RBRB5PLH0Q"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+    console.log("✅ Firebase Firestore connected from client");
+
+    // ---------- DOM refs ----------
+    const dom = {
+      wavelengthVal: document.getElementById("wavelength-val"),
+      distanceVal: document.getElementById("distance-val"),
+      pulseVal: document.getElementById("pulse-val"),
+      timeVal: document.getElementById("time-val"),
+      autoTestText: document.getElementById("autoTestText"),
+      toggleCursorBtn: document.getElementById("toggleCursorBtn"),
+      zoomBtn: document.getElementById("zoomBtn"),
+      otdrGraph: document.getElementById("otdrGraph"),
+      eventTableBody: document.getElementById("eventTableBody"),
+      autoTestBtn: document.querySelector('.auto-test'),
+      saveBtn: document.querySelector(".menu-btn:nth-child(5)"),
+      progressContainer: document.getElementById('progress-container'),
+      progressText: document.getElementById('progress-text'),
+      progressFill: document.getElementById('progress-fill'),
+      dangerIcon: document.getElementById('danger-icon')
+    };
+
+    // ---------- values & state ----------
+    const values = {
+      wavelength: [1310, 1550],
+      distance: [500, 1000, 2000, 4000],
+      pulse: [3, 5, 10, 20, 30],
+      time: [5, 15, 30, 60]
+    };
+
+    const cursorModes = ['OFF', 'A', 'B', 'AB'];
+    let cursorModeIndex = 0;
+    let chart = null;
+    let aX = 0.1, bX = 0.2;
+    let zoomEnabled = false;
+
+    // ---------- UI handlers ----------
+    dom.toggleCursorBtn.addEventListener("click", () => {
+      cursorModeIndex = (cursorModeIndex + 1) % cursorModes.length;
+      const currentMode = cursorModes[cursorModeIndex];
+      dom.toggleCursorBtn.innerText = currentMode === 'OFF' ? 'Cursor' : `Cursor ${currentMode}`;
+    });
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const initialMode = cursorModes[cursorModeIndex];
+        dom.toggleCursorBtn.innerText = initialMode === 'OFF' ? 'Cursor' : `Cursor ${initialMode}`;
+    });
+
+    dom.zoomBtn.addEventListener("click", () => {
+      // guard if chart not created yet
+      if (!chart) {
+        zoomEnabled = !zoomEnabled;
+        dom.zoomBtn.innerText = zoomEnabled ? "Zoom ON" : "Zoom OFF";
+        return;
+      }
+      zoomEnabled = !zoomEnabled;
+      if (chart.options.plugins && chart.options.plugins.zoom && chart.options.plugins.zoom.zoom) {
+        chart.options.plugins.zoom.zoom.wheel.enabled = zoomEnabled;
+        chart.options.plugins.zoom.zoom.drag.enabled = zoomEnabled;
+        chart.options.plugins.zoom.pan.enabled = zoomEnabled;
+      }
+      chart.update();
+      dom.zoomBtn.innerText = zoomEnabled ? "Zoom ON" : "Zoom OFF";
+    });
+
+    dom.saveBtn.addEventListener("click", () => { alert("Saved"); });
+    dom.autoTestBtn.addEventListener('click', () => { startAutoTest(dom.autoTestBtn); });
+
+    document.querySelector('.real-test').addEventListener('click', () => {
+      startTest(document.querySelector('.real-test'), ["Fiber Testing...", "Curve Analysis..."]);
+    });
+
+    document.querySelector('.avg-test').addEventListener('click', () => {
+      startTest(document.querySelector('.avg-test'), ["Fiber Testing...", "Curve Analysis..."]);
+    });
+
+    function updateValue(id, direction) {
+      const element = document.getElementById(`${id}-val`);
+      const currentValue = parseFloat(element.innerText);
+      const options = values[id];
+      const currentIndex = options.indexOf(currentValue);
+      const newIndex = currentIndex + (direction > 0 ? 1 : -1);
+      if (newIndex >= 0 && newIndex < options.length) {
+        element.innerText = options[newIndex];
+        updateAutoTestText();
+      }
+    }
+
+    function updateAutoTestText() {
+      const wavelength = dom.wavelengthVal.innerText;
+      const distance = dom.distanceVal.innerText;
+      const pulse = dom.pulseVal.innerText;
+      const time = dom.timeVal.innerText;
+      dom.autoTestText.innerHTML = `Auto Test <span id="wavelength">${wavelength}</span>nm <span id="distance">${distance}</span>m <span id="pulse">${pulse}</span>ns <span id="time">${time}</span>s`;
+    }
+
+    document.querySelectorAll(".arrow-btn").forEach(button => {
+      button.addEventListener("click", function () {
+        const targetId = this.dataset.target;
+        const direction = this.dataset.direction === "1" ? 1 : -1;
+        updateValue(targetId, direction);
+      });
+    });
+
+    // ---------- Chart plotting ----------
+    function plotGraph(tracePoints, events = []) {
+      const ctx = dom.otdrGraph.getContext("2d");
+      if (chart) chart.destroy();
+
+      // Normalize to objects with x,y and drop invalids
+      const data = (tracePoints || []).map(p => {
+        const x = (p.distance_km !== undefined ? p.distance_km : (p.distance ? p.distance / 1000 : null));
+        const y = (p.power_loss_db !== undefined ? p.power_loss_db : (p.power !== undefined ? p.power : (p.loss !== undefined ? p.loss : null)));
+        return { x, y };
+      }).filter(pt => pt.x !== null && pt.y !== null);
+
+      console.log("Chart data points count:", data.length);
+
+      // Calculate max distance to ensure graph goes to the very end
+      let maxDistance = 0;
+      let yRange = 10;
+      if (data.length > 0) {
+        maxDistance = data.reduce((max, p) => (p.x > max ? p.x : max), 0);
+        const ys = data.map(p => p.y);
+        const minY = Math.min(...ys);
+        const maxY = Math.max(...ys);
+        yRange = maxY - minY;
+        if (yRange <= 0) yRange = 10;
+      }
+
+      // Define initial scales for the empty graph
+      const initialXAxis = {
+        type: "linear",
+        title: { display: true, text: "Distance (km)", color: "#fff" },
+        ticks: {
+          color: "#fff",
+          callback: (value) => [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45].includes(parseFloat(value.toFixed(2))) ? value.toFixed(2) : null
+        },
+        grid: { color: "#555" },
+        min: 0,
+        max: 0.5 // max should be slightly larger than the last tick
+      };
+      const initialYAxis = { type: "linear", title: { display: true, text: " Loss (dB)", color: "#fff" }, ticks: { color: "#fff", stepSize: 4.0 }, grid: { color: "#555" }, min: 0, max: 20 };
+      const dataXAxis = { 
+        type: "linear", 
+        title: { display: true, text: "Distance (km)", color: "#fff" }, 
+        ticks: { color: "#fff" }, 
+        grid: { color: "#555" },
+        min: 0,
+        max: maxDistance
+      };
+      const dataYAxis = { type: "linear", title: { display: true, text: " Loss (dB)", color: "#fff" }, ticks: { color: "#fff" }, grid: { color: "#555" } };
+
+      const annotations = {
+        markerA: {
+          type: 'line',
+          xMin: aX, xMax: aX,
+          borderColor: '#00ffff',
+          borderWidth: 2,
+          label: { content: [`A, ${aX.toFixed(3)} km`], display: true, backgroundColor: '#333', position: 'end', yAdjust: 0 }
+        },
+        markerB: {
+          type: 'line',
+          xMin: bX, xMax: bX,
+          borderColor: '#00ffff',
+          borderWidth: 2,
+          label: { content: [`B, ${bX.toFixed(3)} km`], display: true, backgroundColor: '#333', position: 'end', yAdjust: 0 }
+        }
+      };
+
+      if (events && events.length > 0) {
+        const sortedEvents = [...events].sort((a, b) => (a.distance_km ?? 0) - (b.distance_km ?? 0));
+        sortedEvents.forEach((event, index) => {
+          const dist = event.distance_km ?? 0;
+          let yVal = 0;
+          if (data.length > 0) {
+            const closest = data.reduce((prev, curr) => Math.abs(curr.x - dist) < Math.abs(prev.x - dist) ? curr : prev);
+            yVal = closest.y;
+          }
+          annotations[`event_${index}`] = { 
+            type: 'line', 
+            xMin: dist, 
+            xMax: dist, 
+            yMin: yVal - (yRange * 0.03),
+            yMax: yVal,
+            borderColor: 'rgba(255, 255, 0, 0.8)', 
+            borderWidth: 2, 
+            label: { display: true, content: index.toString(), position: 'start', backgroundColor: 'rgba(255, 255, 0, 0.8)', color: 'black', font: { size: 10, weight: 'bold' }, yAdjust: 0 } 
+          };
+        });
+      }
+
+      chart = new Chart(ctx, {
+        type: "line",
+        data: {
+          datasets: [{
+            label: "Signal Points",
+            data: data,
+            showLine: true,
+            borderColor: "#00ffff",
+            backgroundColor: "rgba(0,255,255,0.15)",
+            borderWidth: 1,
+            pointRadius: 0 // better for many points
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'nearest', axis: 'x', intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: ctx => `${ctx.parsed.x.toFixed(6)} km / ${ctx.parsed.y.toFixed(3)} dB`
+              }
+            },
+            annotation: {
+              annotations: annotations
+            },
+            zoom: {
+              pan: { enabled: false, mode: 'xy' },
+              zoom: { wheel: { enabled: false }, drag: { enabled: false }, pinch: { enabled: true }, mode: 'xy' }
+            }
+          },
+          scales: {
+            x: data.length === 0 ? initialXAxis : dataXAxis,
+            y: data.length === 0 ? initialYAxis : dataYAxis
+          },
+          onClick: (e) => {
+            const currentMode = cursorModes[cursorModeIndex];
+            if (!chart || currentMode === 'OFF') return;
+            // getValueForPixel needs chart.scales.x
+            const xValue = chart.scales.x.getValueForPixel(e.x);
+            if (currentMode === 'A') aX = xValue;
+            else if (currentMode === 'B') bX = xValue;
+            else if (currentMode === 'AB') {
+              if (Math.abs(xValue - aX) < Math.abs(xValue - bX)) aX = xValue;
+              else bX = xValue;
+            }
+            updateAnnotations();
+          }
+        }
+      });
+    }
+
+    function updateAnnotations() {
+      if (!chart) return;
+      const ann = chart.options.plugins.annotation.annotations;
+      if (ann.markerA) {
+        ann.markerA.xMin = aX; ann.markerA.xMax = aX;
+        ann.markerA.label.content = [`A, ${aX.toFixed(3)} km`];
+      }
+      if (ann.markerB) {
+        ann.markerB.xMin = bX; ann.markerB.xMax = bX;
+        ann.markerB.label.content = [`B, ${bX.toFixed(3)} km`];
+      }
+      chart.update();
+    }
+
+    // ---------- Fetch & map Firestore data ----------
+
+async function fetchAndPlotGraph() {
+  try {
+    console.log("🔥 Fetching OTDR data...");
+
+    // 👉 First check if File-Management opened this page 🔐
+    const selectedDocId = localStorage.getItem("openOtdrDocId");
+
+    if (selectedDocId) {
+      console.log("📌 Opening document selected from File-Management:", selectedDocId);
+
+      const selectedDocSnap = await db.collection("otdr_comprehensive_analysis")
+                                     .doc(selectedDocId)
+                                     .get();
+
+      if (selectedDocSnap.exists) {
+        const fetchedData = selectedDocSnap.data();
+        handleFetchedDocument(fetchedData);
+
+        // Clear so next time Auto-Test works normally 🚿
+        localStorage.removeItem("openOtdrDocId");
+        return;
+      } else {
+        console.warn("⚠ Selected document not found. Falling back to latest...");
+      }
+    }
+
+    // ------------ FALLBACK: open the latest pushed OTDR document ------------
+    const snapshot = await db.collection("otdr_comprehensive_analysis").get();
+
+    if (snapshot.empty) {
+      console.warn("No documents found.");
+      plotGraph([]);
+      updateEventTable([]);
+      return;
+    }
+
+    let latestDoc = null;
+    let latestTime = 0;
+
+    snapshot.docs.forEach(doc => {
+      const docId = doc.id;
+      console.log("Checking doc ID:", docId);
+
+      const match = docId.match(/_(\d{8}_\d{6})$/); // final timestamp
+      if (match) {
+        const timestampStr = match[1].replace("_", ""); // "20251225122433"
+        const timestampNum = Number(timestampStr);
+        if (timestampNum > latestTime) {
+          latestTime = timestampNum;
+          latestDoc = doc;
+        }
+      }
+    });
+
+    console.log("⏳ Latest timestamp found:", latestTime);
+
+    if (!latestDoc) {
+      console.warn("Could not determine latest OTDR file");
+      plotGraph([]);
+      updateEventTable([]);
+      return;
+    }
+
+    const fetchedData = latestDoc.data();
+    console.log("📥 Latest document fetched:", fetchedData);
+
+    handleFetchedDocument(fetchedData);
+
+  } catch (error) {
+    console.error("❌ Error fetching OTDR:", error);
+  }
+}
+function handleFetchedDocument(data) {
+  let tracePoints = data.tracePoints || [];
+
+  // Fallback: check for trace_data if tracePoints is missing
+  if ((!tracePoints || tracePoints.length === 0) && data.trace_data) {
+    const td = data.trace_data;
+    tracePoints = Array.isArray(td.sample_points)
+      ? td.sample_points
+      : Object.values(td.sample_points || td);
+  }
+
+  const events = data.events || [];
+
+  console.log("📈 Extracted tracePoints length:", tracePoints.length);
+
+  plotGraph(tracePoints, events);
+  updateEventTable(events);
+}
+
+
+
+   const START_SYMBOL = "↦";
+const MIDDLE_SYMBOL = '<img src="middle_symbol.jpeg" style="height: 30px; vertical-align: middle; filter: contrast(100%);">';
+const END_SYMBOL = "↤";
+
+
+
+
+    // ---------- Event table rendering ----------
+    function updateEventTable(events) {
+      const tableBody = dom.eventTableBody;
+      tableBody.innerHTML = "";
+      if (!events || events.length === 0) {
+        tableBody.innerHTML = "<tr><td colspan='8'>No events found</td></tr>";
+        return;
+      }
+
+      // ensure numeric sort by distance_km exists
+      events.sort((a, b) => (a.distance_km ?? 0) - (b.distance_km ?? 0));
+
+      let totalLoss = 0;
+
+      const totalEvents = events.length;
+
+      events.forEach((event, index) => {
+        totalLoss += (event.loss_db ?? 0) + ((event.slope_db_km ?? 0) * (event.segment_km ?? 0));
+        const lossDb = event.loss_db ?? null;
+        const reflectionDb = event.reflection_db ?? null;
+        const slopeDbKm = event.slope_db_km ?? null;
+
+        let displaySymbol = "";
+
+  if (totalEvents === 1) {
+    displaySymbol = START_SYMBOL;
+  }
+  else if (totalEvents === 2) {
+    displaySymbol = index === 0 ? START_SYMBOL : END_SYMBOL;
+  }
+  else {
+    if (index === 0) {
+      displaySymbol = START_SYMBOL;
+    }
+    else if (index === totalEvents - 1) {
+      displaySymbol = END_SYMBOL;
+    }
+    else {
+      displaySymbol = MIDDLE_SYMBOL;
+    }
+  }
+
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td>1-${index}</td>
+                         <td style="text-align:center; font-weight:bold; font-size: 26px;">
+                          ${displaySymbol}
+                        </td>
+                        
+                        <td>${(event.distance_km ?? 0).toFixed(5)}</td>
+                        <td>${(event.segment_km ?? 0).toFixed(5)}</td>
+                        <td>${lossDb !== null ? lossDb.toFixed(2) : '-'}</td>
+                        <td>${totalLoss.toFixed(2)}</td>
+                        <td>${slopeDbKm !== null ? slopeDbKm.toFixed(2) : '-'}</td>
+                        <td>${reflectionDb !== null ? reflectionDb.toFixed(2) : '-'}</td>`;
+        tableBody.appendChild(tr);
+      });
+    }
+
+    // ---------- Test flow (kept as-is) ----------
+    let testInterval = null, isTesting = false, currentTestButton = null, originalButtonText = '', originalButtonColor = '';
+    function startAutoTest(button) {
+      const testStages = ["Initializing...", "Live Fiber Checking...", "Auto Parameter Checking...", "Fiber Testing...", "Curve Analysis..."];
+      startTest(button, testStages);
+    }
+
+    function startTest(button, stages, shouldPlot = true) {
+      if (isTesting) {
+        // stop running
+        clearInterval(testInterval);
+        isTesting = false;
+        currentTestButton.innerText = originalButtonText;
+        currentTestButton.style.backgroundColor = originalButtonColor;
+        dom.progressContainer.classList.add('hidden');
+        dom.dangerIcon.style.display = 'none';
+        if (currentTestButton === button) { currentTestButton = null; return; }
+      }
+      isTesting = true;
+      currentTestButton = button;
+      originalButtonText = button.innerText;
+      originalButtonColor = button.style.backgroundColor || '#00b894';
+      button.innerText = 'Stop';
+      button.style.backgroundColor = 'red';
+      dom.progressContainer.classList.remove('hidden');
+      dom.dangerIcon.style.display = 'block';
+      let currentStageIndex = 0;
+      let timeLeft = 5;
+      dom.progressFill.style.width = '0%';
+      dom.progressText.innerText = `${stages[currentStageIndex]}...`;
+      testInterval = setInterval(() => {
+        timeLeft--;
+        const currentStageProgress = ((5 - timeLeft) / 5) * 100;
+        dom.progressFill.style.width = `${currentStageProgress}%`;
+        if (timeLeft <= 0) {
+          currentStageIndex++;
+          timeLeft = 5;
+          if (currentStageIndex < stages.length) {
+            dom.progressText.innerText = `${stages[currentStageIndex]}...`;
+          } else {
+            clearInterval(testInterval);
+            isTesting = false;
+            button.innerText = originalButtonText;
+            button.style.backgroundColor = originalButtonColor;
+            dom.progressText.innerText = "Completed";
+            setTimeout(() => { dom.progressContainer.classList.add('hidden'); }, 800);
+            // refresh graph after test completes
+            if (shouldPlot) {
+              fetchAndPlotGraph();
+            }
+          }
+        }
+      }, 1000);
+    }
+
+    // ---------- On load: set UI state and fetch data ----------
+    window.onload = function () {
+      dom.zoomBtn.innerText = "Zoom OFF";
+      plotGraph([]);        // create empty chart so zoom/cursor handlers don't fail
+      updateEventTable([]); // ensure event table is empty on load
+    };
+  </script>
+</body>
+</html>
